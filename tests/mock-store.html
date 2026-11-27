@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Mock E-Commerce Store</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 680px; margin: 40px auto; padding: 0 16px; }
+    .hidden { display: none; }
+    .card { border: 1px solid #ddd; border-radius: 8px; padding: 20px; margin-bottom: 16px; }
+    button { padding: 10px 16px; border: none; border-radius: 6px; background: #111; color: #fff; cursor: pointer; }
+    .error { color: #b91c1c; background: #fee2e2; padding: 8px 12px; border-radius: 6px; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div id="product-view" class="card">
+    <h1>Demo Sneaker</h1>
+    <p>$129.00 — In Stock</p>
+    <button id="add-to-cart-btn">Add to Cart</button>
+  </div>
+
+  <div id="cart-drawer" class="card hidden">
+    <h2>Your Cart</h2>
+    <p>Demo Sneaker x 1 — $129.00</p>
+    <div>
+      <input id="promo-input" type="text" placeholder="Promo code" />
+      <button id="apply-promo-btn">Apply</button>
+      <div id="promo-error" class="error hidden">Invalid promo code</div>
+    </div>
+    <br />
+    <button id="checkout-btn">Proceed to Checkout</button>
+  </div>
+
+  <div id="checkout-view" class="card hidden">
+    <h2>Checkout</h2>
+    <form id="payment-form">
+      <label>Card Number (Test Mode Only)</label><br />
+      <input type="text" placeholder="4242 •••• •••• 4242" disabled />
+    </form>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const brokenMode = params.get('broken'); // 'add_to_cart' | 'promo' | 'checkout' | null
+
+    document.getElementById('add-to-cart-btn').addEventListener('click', () => {
+      if (brokenMode === 'add_to_cart') {
+        console.error('Simulated Add-to-Cart failure');
+        return;
+      }
+      document.getElementById('cart-drawer').classList.remove('hidden');
+    });
+
+    document.getElementById('apply-promo-btn').addEventListener('click', () => {
+      const code = document.getElementById('promo-input').value.trim();
+      const errEl = document.getElementById('promo-error');
+      if (brokenMode === 'promo' || code !== 'SAVE10') {
+        errEl.classList.remove('hidden');
+      } else {
+        errEl.classList.add('hidden');
+      }
+    });
+
+    document.getElementById('checkout-btn').addEventListener('click', () => {
+      if (brokenMode === 'checkout') {
+        console.error('Simulated Checkout redirect failure');
+        return;
+      }
+      history.pushState({}, '', '/checkout?step=payment');
+      document.getElementById('product-view').classList.add('hidden');
+      document.getElementById('cart-drawer').classList.add('hidden');
+      document.getElementById('checkout-view').classList.remove('hidden');
+    });
+  </script>
+</body>
+</html>
