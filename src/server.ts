@@ -64,8 +64,4 @@ if (!process.env.VERCEL) {
   });
 }
 
-// Export for Vercel serverless
-export default async function handler(req: express.Request, res: express.Response) {
-  await initDatabase();
-  app(req, res);
-}
+export { initDatabase } from './db/client.js';

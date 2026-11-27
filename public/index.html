@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CheckoutGuard — Deterministic Checkout Health Monitor</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card: #111827;
+      --border: #1f2937;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --pass: #10b981;
+      --pass-bg: rgba(16, 185, 129, 0.12);
+      --fail: #ef4444;
+      --fail-bg: rgba(239, 68, 68, 0.12);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container { max-width: 1080px; margin: 0 auto; padding: 28px 20px 60px; }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 24px;
+    }
+    h1 { margin: 0; font-size: 1.5rem; letter-spacing: -0.02em; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; margin-top: 2px; }
+    .billing-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      background: #1f2937;
+      color: #e5e7eb;
+    }
+    .badge.pass { background: var(--pass-bg); color: var(--pass); }
+    .badge.fail { background: var(--fail-bg); color: var(--fail); }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    button:hover:not(:disabled) { background: var(--accent-hover); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    button.secondary { background: #1f2937; color: #e5e7eb; }
+    button.secondary:hover:not(:disabled) { background: #374151; }
+    button.danger { background: rgba(239, 68, 68, 0.15); color: #fca5a5; }
+    button.danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.28); }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+    }
+    label { display: block; font-size: 0.78rem; color: var(--muted); margin-bottom: 4px; }
+    input {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0b0f19;
+      color: var(--text);
+      font-size: 0.875rem;
+    }
+    input:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+    .banner {
+      padding: 10px 14px;
+      border-radius: 8px;
+      margin-bottom: 16px;
+      font-size: 0.875rem;
+      background: rgba(59, 130, 246, 0.12);
+      border: 1px solid rgba(59, 130, 246, 0.3);
+      color: #bfdbfe;
+    }
+    .banner.error {
+      background: var(--fail-bg);
+      border-color: rgba(239, 68, 68, 0.35);
+      color: #fecaca;
+    }
+    .store-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 12px;
+      background: rgba(255, 255, 255, 0.01);
+    }
+    .store-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .store-meta { font-size: 0.82rem; color: var(--muted); margin-top: 4px; word-break: break-all; }
+    .store-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.82rem; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 500; }
+    a { color: #60a5fa; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>CheckoutGuard</h1>
+        <div class="subtitle">100% Deterministic Playwright Checkout Health Monitor</div>
+      </div>
+      <div class="billing-bar">
+        <span id="plan-badge" class="badge">Plan: ...</span>
+        <button id="upgrade-starter-btn" class="secondary">Starter ($39/mo)</button>
+        <button id="upgrade-pro-btn">Upgrade to Pro ($99/mo)</button>
+        <button id="portal-btn" class="secondary">Manage Billing</button>
+      </div>
+    </header>
+
+    <div id="alert-banner" class="banner hidden"></div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 style="margin:0;font-size:1.1rem;">Add Monitored Store</h2>
+        <button type="button" id="fill-demo-btn" class="secondary">Fill Demo Selectors</button>
+      </div>
+      <form id="add-store-form">
+        <div class="grid">
+          <div>
+            <label>Store Name *</label>
+            <input name="name" required placeholder="Acme Sneaker Shop" />
+          </div>
+          <div>
+            <label>Product URL *</label>
+            <input name="product_url" type="url" required placeholder="https://store.example.com/products/shoe" />
+          </div>
+          <div>
+            <label>Add to Cart Selector *</label>
+            <input name="add_to_cart_selector" required placeholder="#add-to-cart-btn" />
+          </div>
+          <div>
+            <label>Cart Ready Selector *</label>
+            <input name="cart_ready_selector" required placeholder="#cart-drawer" />
+          </div>
+          <div>
+            <label>Checkout Button Selector *</label>
+            <input name="checkout_button_selector" required placeholder="#checkout-btn" />
+          </div>
+          <div>
+            <label>Checkout URL Pattern *</label>
+            <input name="checkout_url_pattern" required placeholder="checkout" />
+          </div>
+          <div>
+            <label>Checkout Ready Selector *</label>
+            <input name="checkout_ready_selector" required placeholder="#payment-form" />
+          </div>
+          <div>
+            <label>Check Interval (minutes)</label>
+            <input name="interval_minutes" type="number" min="5" value="15" />
+          </div>
+          <div>
+            <label>Promo Code (optional)</label>
+            <input name="promo_code" placeholder="SAVE10" />
+          </div>
+          <div>
+            <label>Promo Input Selector (optional)</label>
+            <input name="promo_input_selector" placeholder="#promo-input" />
+          </div>
+          <div>
+            <label>Promo Submit Selector (optional)</label>
+            <input name="promo_submit_selector" placeholder="#apply-promo-btn" />
+          </div>
+          <div>
+            <label>Promo Error Selector (optional)</label>
+            <input name="promo_error_selector" placeholder="#promo-error" />
+          </div>
+          <div>
+            <label>Slack Webhook URL (optional)</label>
+            <input name="slack_webhook_url" type="url" placeholder="https://hooks.slack.com/services/..." />
+          </div>
+          <div>
+            <label>Alert Phone (optional, SMS)</label>
+            <input name="alert_phone" placeholder="+15551234567" />
+          </div>
+        </div>
+        <div style="margin-top:14px;">
+          <button type="submit">Add Store Monitor</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 style="margin:0;font-size:1.1rem;">Monitored Stores</h2>
+        <button id="refresh-btn" class="secondary">Refresh</button>
+      </div>
+      <div id="stores-list">Loading...</div>
+    </div>
+  </div>
+
+  <script>
+    const bannerEl = document.getElementById('alert-banner');
+    const planBadgeEl = document.getElementById('plan-badge');
+    const storesListEl = document.getElementById('stores-list');
+
+    function showBanner(msg, isError = false) {
+      bannerEl.textContent = msg;
+      bannerEl.className = isError ? 'banner error' : 'banner';
+      bannerEl.classList.remove('hidden');
+    }
+
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('billing') === 'success') {
+      showBanner('Subscription updated via Stripe Checkout!');
+    } else if (urlParams.get('billing') === 'canceled') {
+      showBanner('Stripe Checkout was canceled.');
+    }
+
+    async function api(path, options = {}) {
+      const res = await fetch(path, {
+        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+        ...options,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Request failed (${res.status})`);
+      }
+      return data;
+    }
+
+    async function loadDashboard() {
+      try {
+        const [storesData, billingData] = await Promise.all([
+          api('/api/stores'),
+          api('/api/billing/status'),
+        ]);
+
+        planBadgeEl.textContent = `${billingData.plan.toUpperCase()} (${billingData.subscription_status}) • ${storesData.stores.length}/${billingData.limits.maxStores} stores`;
+
+        if (storesData.stores.length === 0) {
+          storesListEl.innerHTML = '<div style="color:var(--muted);">No stores configured yet. Add one above to start monitoring.</div>';
+          return;
+        }
+
+        storesListEl.innerHTML = '';
+        for (const store of storesData.stores) {
+          const item = document.createElement('div');
+          item.className = 'store-item';
+          const statusClass = store.last_status === 'pass' ? 'pass' : store.last_status === 'fail' ? 'fail' : '';
+          const statusLabel = store.last_status ? store.last_status.toUpperCase() : 'PENDING';
+
+          item.innerHTML = `
+            <div class="store-top">
+              <div>
+                <div style="display:flex;align-items:center;gap:10px;">
+                  <strong>${escapeHtml(store.name)}</strong>
+                  <span class="badge ${statusClass}">${statusLabel}</span>
+                </div>
+                <div class="store-meta">
+                  URL: ${escapeHtml(store.product_url)} • Interval: ${store.interval_minutes}m
+                  ${store.last_checked_at ? `• Last check: ${new Date(store.last_checked_at).toLocaleString()}` : ''}
+                </div>
+              </div>
+              <div class="store-actions">
+                <button class="run-btn" data-id="${store.id}">Run Check Now</button>
+                <button class="secondary history-btn" data-id="${store.id}">History</button>
+                <button class="danger delete-btn" data-id="${store.id}">Delete</button>
+              </div>
+            </div>
+            <div class="runs-container hidden" id="runs-${store.id}"></div>
+          `;
+          storesListEl.appendChild(item);
+        }
+
+        document.querySelectorAll('.run-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const id = btn.getAttribute('data-id');
+            btn.disabled = true;
+            btn.textContent = 'Running...';
+            try {
+              const { result } = await api(`/api/stores/${id}/run`, { method: 'POST' });
+              showBanner(
+                result.status === 'pass'
+                  ? `Store #${id} PASSED in ${result.durationMs}ms`
+                  : `Store #${id} FAILED at "${result.failedStep}": ${result.errorMessage}`,
+                result.status === 'fail'
+              );
+              await loadDashboard();
+              await loadRuns(id);
+            } catch (err) {
+              showBanner(err.message, true);
+              btn.disabled = false;
+              btn.textContent = 'Run Check Now';
+            }
+          });
+        });
+
+        document.querySelectorAll('.history-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const id = btn.getAttribute('data-id');
+            const container = document.getElementById(`runs-${id}`);
+            if (!container.classList.contains('hidden')) {
+              container.classList.add('hidden');
+              return;
+            }
+            await loadRuns(id);
+          });
+        });
+
+        document.querySelectorAll('.delete-btn').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const id = btn.getAttribute('data-id');
+            try {
+              await api(`/api/stores/${id}`, { method: 'DELETE' });
+              await loadDashboard();
+            } catch (err) {
+              showBanner(err.message, true);
+            }
+          });
+        });
+      } catch (err) {
+        showBanner(err.message, true);
+      }
+    }
+
+    async function loadRuns(storeId) {
+      const container = document.getElementById(`runs-${storeId}`);
+      if (!container) return;
+      container.classList.remove('hidden');
+      container.innerHTML = '<div style="margin-top:10px;color:var(--muted);">Loading runs...</div>';
+      try {
+        const { runs } = await api(`/api/stores/${storeId}/runs`);
+        if (runs.length === 0) {
+          container.innerHTML = '<div style="margin-top:10px;color:var(--muted);">No check runs recorded yet.</div>';
+          return;
+        }
+        const rows = runs.map((r) => {
+          const screenshotLink = r.screenshot_path
+            ? `<a href="${r.screenshot_path.replace(/^\./, '')}" target="_blank">View PNG</a>`
+            : '—';
+          return `
+            <tr>
+              <td><span class="badge ${r.status}">${r.status.toUpperCase()}</span></td>
+              <td>${r.duration_ms} ms</td>
+              <td>${escapeHtml(r.failed_step || '—')}</td>
+              <td style="max-width:300px;word-break:break-word;">${escapeHtml(r.error_message || '—')}</td>
+              <td>${screenshotLink}</td>
+              <td>${new Date(r.created_at).toLocaleString()}</td>
+            </tr>
+          `;
+        }).join('');
+        container.innerHTML = `
+          <table>
+            <thead>
+              <tr><th>Status</th><th>Latency</th><th>Failed Step</th><th>Error</th><th>Screenshot</th><th>Time</th></tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        `;
+      } catch (err) {
+        container.innerHTML = `<div style="color:#fca5a5;">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    document.getElementById('add-store-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const form = e.target;
+      const formData = new FormData(form);
+      const payload = Object.fromEntries(formData.entries());
+      try {
+        await api('/api/stores', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        form.reset();
+        showBanner('Store added successfully.');
+        await loadDashboard();
+      } catch (err) {
+        showBanner(err.message, true);
+      }
+    });
+
+    document.getElementById('fill-demo-btn').addEventListener('click', () => {
+      const form = document.getElementById('add-store-form');
+      form.name.value = 'Demo Mock Store';
+      form.product_url.value = `${window.location.origin}/demo-store`;
+      form.add_to_cart_selector.value = '#add-to-cart-btn';
+      form.cart_ready_selector.value = '#cart-drawer';
+      form.checkout_button_selector.value = '#checkout-btn';
+      form.checkout_url_pattern.value = 'checkout';
+      form.checkout_ready_selector.value = '#payment-form';
+      form.promo_code.value = 'SAVE10';
+      form.promo_input_selector.value = '#promo-input';
+      form.promo_submit_selector.value = '#apply-promo-btn';
+      form.promo_error_selector.value = '#promo-error';
+    });
+
+    document.getElementById('upgrade-starter-btn').addEventListener('click', async () => {
+      try {
+        const { url } = await api('/api/billing/checkout', {
+          method: 'POST',
+          body: JSON.stringify({ plan: 'starter' }),
+        });
+        window.location.href = url;
+      } catch (err) {
+        showBanner(err.message, true);
+      }
+    });
+
+    document.getElementById('upgrade-pro-btn').addEventListener('click', async () => {
+      try {
+        const { url } = await api('/api/billing/checkout', {
+          method: 'POST',
+          body: JSON.stringify({ plan: 'pro' }),
+        });
+        window.location.href = url;
+      } catch (err) {
+        showBanner(err.message, true);
+      }
+    });
+
+    document.getElementById('portal-btn').addEventListener('click', async () => {
+      try {
+        const { url } = await api('/api/billing/portal', { method: 'POST' });
+        window.location.href = url;
+      } catch (err) {
+        showBanner(err.message, true);
+      }
+    });
+
+    document.getElementById('refresh-btn').addEventListener('click', loadDashboard);
+    loadDashboard();
+  </script>
+</body>
+</html>
