@@ -7,10 +7,12 @@ let _db: Client | null = null;
 export function getDb(): Client {
   if (_db) return _db;
 
-  // Local dev: use in-memory or file SQLite via libSQL
-  // Production: use TURSO_DATABASE_URL + TURSO_AUTH_TOKEN
-  const url = env.TURSO_DATABASE_URL || 'file:./data/checkoutguard.db';
-  const authToken = env.TURSO_AUTH_TOKEN || undefined;
+  // On Vercel/serverless: no Turso configured → use /tmp (writable)
+  // On local dev: use a local file
+  const isServerless = process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME;
+  const localPath = isServerless ? 'file:/tmp/checkoutguard.db' : 'file:./data/checkoutguard.db';
+  const url = env.TURSO_DATABASE_URL && !env.TURSO_DATABASE_URL.includes('your-db') ? env.TURSO_DATABASE_URL : localPath;
+  const authToken = env.TURSO_AUTH_TOKEN && !env.TURSO_AUTH_TOKEN.includes('your_turso') ? env.TURSO_AUTH_TOKEN : undefined;
 
   _db = createClient({ url, authToken });
   return _db;
