@@ -1,44 +1,84 @@
+import { createClient, type Client } from '@libsql/client';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import Database from 'better-sqlite3';
 import { env } from '../config/env.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+let _db: Client | null = null;
 
-function resolveSchemaPath(): string {
-  const localSchema = path.join(__dirname, 'schema.sql');
-  if (fs.existsSync(localSchema)) {
-    return localSchema;
-  }
-  return path.resolve(process.cwd(), 'src/db/schema.sql');
+export function getDb(): Client {
+  if (_db) return _db;
+
+  // Local dev: use in-memory or file SQLite via libSQL
+  // Production: use TURSO_DATABASE_URL + TURSO_AUTH_TOKEN
+  const url = env.TURSO_DATABASE_URL || 'file:./data/checkoutguard.db';
+  const authToken = env.TURSO_AUTH_TOKEN || undefined;
+
+  _db = createClient({ url, authToken });
+  return _db;
 }
 
-export function initDatabase(dbPath: string = env.DATABASE_PATH): Database.Database {
-  const resolvedPath = path.resolve(process.cwd(), dbPath);
-  fs.mkdirSync(path.dirname(resolvedPath), { recursive: true });
+export async function initDatabase(): Promise<void> {
+  const db = getDb();
 
-  const db = new Database(resolvedPath);
-  db.pragma('journal_mode = WAL');
-  db.pragma('foreign_keys = ON');
+  await db.executeMultiple(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      email TEXT NOT NULL UNIQUE,
+      api_key TEXT NOT NULL UNIQUE,
+      stripe_customer_id TEXT UNIQUE,
+      stripe_subscription_id TEXT UNIQUE,
+      plan TEXT NOT NULL DEFAULT 'starter',
+      subscription_status TEXT NOT NULL DEFAULT 'active',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
 
-  const schemaSql = fs.readFileSync(resolveSchemaPath(), 'utf-8');
-  db.exec(schemaSql);
+    CREATE TABLE IF NOT EXISTS stores (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      product_url TEXT NOT NULL,
+      add_to_cart_selector TEXT NOT NULL,
+      cart_ready_selector TEXT NOT NULL,
+      promo_code TEXT,
+      promo_input_selector TEXT,
+      promo_submit_selector TEXT,
+      promo_error_selector TEXT,
+      checkout_button_selector TEXT NOT NULL,
+      checkout_url_pattern TEXT NOT NULL,
+      checkout_ready_selector TEXT NOT NULL,
+      slack_webhook_url TEXT,
+      alert_phone TEXT,
+      interval_minutes INTEGER NOT NULL DEFAULT 15,
+      last_status TEXT,
+      last_alerted_at TEXT,
+      last_checked_at TEXT,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
 
-  seedDefaultUser(db);
-  return db;
-}
+    CREATE TABLE IF NOT EXISTS check_runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      store_id INTEGER NOT NULL,
+      status TEXT NOT NULL,
+      failed_step TEXT,
+      error_message TEXT,
+      duration_ms INTEGER NOT NULL,
+      screenshot_path TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
 
-function seedDefaultUser(db: Database.Database): void {
-  const existing = db.prepare('SELECT id FROM users LIMIT 1').get() as { id: number } | undefined;
-  if (!existing) {
+    CREATE TABLE IF NOT EXISTS stripe_events (
+      event_id TEXT PRIMARY KEY,
+      processed_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+
+  // Seed default user if none exists
+  const existing = await db.execute('SELECT id FROM users LIMIT 1');
+  if (existing.rows.length === 0) {
     const apiKey = `cg_${crypto.randomBytes(24).toString('hex')}`;
-    db.prepare(
-      `INSERT INTO users (email, api_key, plan, subscription_status)
-       VALUES (?, ?, 'starter', 'active')`
-    ).run('owner@localhost', apiKey);
+    await db.execute({
+      sql: `INSERT INTO users (email, api_key, plan, subscription_status) VALUES (?, ?, 'starter', 'active')`,
+      args: ['owner@localhost', apiKey],
+    });
   }
 }
-
-export const db = initDatabase();

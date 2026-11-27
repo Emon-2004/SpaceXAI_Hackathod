@@ -1,40 +1,71 @@
+import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import express from 'express';
+import fs from 'node:fs';
 import { stripeWebhookHandler } from './billing/webhook.js';
 import { env } from './config/env.js';
-import './db/client.js';
-import { startScheduler } from './monitor/scheduler.js';
+import { initDatabase } from './db/client.js';
 import { billingRouter } from './routes/billing.js';
 import { storesRouter } from './routes/stores.js';
+import { dispatchDueStores } from './monitor/scheduler.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const app = express();
 
-// Stripe webhooks require the raw request body for signature verification
+export const app = express();
+
+// Stripe webhooks MUST receive raw body — mount BEFORE express.json()
 app.post('/api/webhooks/stripe', express.raw({ type: 'application/json' }), stripeWebhookHandler);
 
 app.use(express.json());
 
-// Serve failure screenshots
-app.use('/artifacts/failures', express.static(path.resolve(process.cwd(), 'artifacts', 'failures')));
-
 // Serve static dashboard
-app.use(express.static(path.resolve(__dirname, 'public')));
+const publicDir = path.resolve(__dirname, 'public');
+if (fs.existsSync(publicDir)) {
+  app.use(express.static(publicDir));
+}
 
-// Serve local mock store fixture for quick testing via "Fill Demo Selectors"
+// Serve mock store fixture for local testing
+const mockStorePath = path.resolve(process.cwd(), 'tests', 'mock-store.html');
 app.get('/demo-store', (_req, res) => {
-  res.sendFile(path.resolve(process.cwd(), 'tests', 'mock-store.html'));
+  res.sendFile(mockStorePath, (err) => {
+    if (err) res.status(404).send('Mock store not found');
+  });
 });
 
 app.get('/health', (_req, res) => {
   res.json({ ok: true, status: 'healthy', timestamp: new Date().toISOString() });
 });
 
+// Vercel Cron endpoint — triggered by vercel.json cron schedule
+app.get('/api/cron/run-checks', async (req, res) => {
+  // Optionally protect with a secret header
+  const cronSecret = process.env.CRON_SECRET;
+  if (cronSecret && req.headers.authorization !== `Bearer ${cronSecret}`) {
+    res.status(401).json({ error: 'Unauthorized' });
+    return;
+  }
+  try {
+    const summary = await dispatchDueStores();
+    res.json({ ok: true, ...summary });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Cron failed' });
+  }
+});
+
 app.use('/api/stores', storesRouter);
 app.use('/api/billing', billingRouter);
 
-app.listen(env.PORT, () => {
-  console.log(`CheckoutGuard server listening on ${env.APP_URL} (port ${env.PORT})`);
-  startScheduler();
-});
+// Bootstrap DB on startup (local dev only — Vercel runs initDatabase per cold start)
+if (!process.env.VERCEL) {
+  initDatabase().then(() => {
+    app.listen(env.PORT, () => {
+      console.log(`CheckoutGuard server listening on ${env.APP_URL} (port ${env.PORT})`);
+    });
+  });
+}
+
+// Export for Vercel serverless
+export default async function handler(req: express.Request, res: express.Response) {
+  await initDatabase();
+  app(req, res);
+}
