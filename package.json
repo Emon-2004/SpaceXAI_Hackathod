@@ -4,8 +4,8 @@
   "description": "Deterministic E-Commerce Checkout Health Monitor",
   "main": "dist/server.js",
   "scripts": {
-    "dev": "tsx watch src/server.ts",
-    "build": "tsc",
+    "dev": "tsx src/server.ts",
+    "build": "tsc && node -e \"const fs=require('fs'),path=require('path');function cp(s,d){fs.mkdirSync(d,{recursive:true});for(const f of fs.readdirSync(s)){const sp=path.join(s,f),dp=path.join(d,f);fs.statSync(sp).isDirectory()?cp(sp,dp):fs.copyFileSync(sp,dp)}}cp('src/public','dist/public')\"",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "verify": "tsx tests/verify-all.ts"
