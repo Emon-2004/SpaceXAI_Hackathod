@@ -19,10 +19,29 @@ app.post('/api/webhooks/stripe', express.raw({ type: 'application/json' }), stri
 app.use(express.json());
 
 // Serve static dashboard
-const publicDir = path.resolve(__dirname, 'public');
-if (fs.existsSync(publicDir)) {
-  app.use(express.static(publicDir));
+const candidates = [
+  path.resolve(__dirname, 'public'),
+  path.resolve(__dirname, '../public'),
+  path.resolve(process.cwd(), 'public'),
+  path.resolve(process.cwd(), 'src/public'),
+  path.resolve(process.cwd(), 'dist/public')
+];
+for (const dir of candidates) {
+  if (fs.existsSync(dir)) {
+    app.use(express.static(dir));
+  }
 }
+
+app.get('/', (_req, res) => {
+  for (const dir of candidates) {
+    const indexPath = path.join(dir, 'index.html');
+    if (fs.existsSync(indexPath)) {
+      res.sendFile(indexPath);
+      return;
+    }
+  }
+  res.status(200).send('<h1>CheckoutGuard API is running</h1>');
+});
 
 // Serve mock store fixture for local testing
 const mockStorePath = path.resolve(process.cwd(), 'tests', 'mock-store.html');

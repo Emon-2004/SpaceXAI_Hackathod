@@ -6,3 +6,4 @@ artifacts/
 *.db
 *.db-wal
 *.db-shm
+Emon/
