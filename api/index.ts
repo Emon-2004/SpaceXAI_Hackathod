@@ -1,8 +1,8 @@
-import { app, initDatabase } from '../src/server.js';
-import type { VercelRequest, VercelResponse } from '@vercel/node';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { app } from '../src/server.js';
+import { initDatabase } from '../src/db/client.js';
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+export default async function handler(req: IncomingMessage, res: ServerResponse) {
   await initDatabase();
-  // @ts-expect-error — VercelRequest/Response are compatible with Express req/res
-  app(req, res);
+  app(req as Parameters<typeof app>[0], res as Parameters<typeof app>[1]);
 }
